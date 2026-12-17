@@ -11,6 +11,12 @@ squash-merge, and nothing sweeps — so it compounds silently until a `git workt
 
 **Invoke:** `/foreman:git-reaper` (or name a scope — "just the branches", "just this month's").
 
+**`bros reap` does Steps 1–4's measuring** (read-only, every signal exit-checked) and prints a
+REMOVE / REVIEW / KEEP verdict with a reason for every worktree and branch. Read its rules
+below anyway: the verdicts are where your judgement starts, not where it ends.
+
+`$BASE` below is `base` in `.bros.toml`, else `origin/HEAD` — never assume `origin/main`.
+
 **Four hard rules, up front:**
 
 1. **Survey, classify, show, then delete.** Never delete on the first read of anything. The
@@ -29,14 +35,14 @@ squash-merge, and nothing sweeps — so it compounds silently until a `git workt
 ## Step 1 — Survey, change nothing
 
 ```
-git worktree list --porcelain
-git branch --format='%(refname:short)'
-gh pr list --state all --limit 2000 --json number,headRefName,state
+git fetch --prune origin
+bros reap > reap.txt        # write it to the scratchpad; `--json` for scripting
 du -sh .git
 ```
 
-Fetch the PR list **fresh**. It is the authority for Step 4 and a cached copy from earlier
-in the session rots the moment anything merges.
+`bros reap` fetches the PR list fresh on every run, and refuses to classify when `gh`
+fails. A cached copy from earlier in the session rots the moment anything merges, so
+re-run it rather than reuse an old report.
 
 **Done when** you can state four numbers: worktrees registered, worktrees whose directory
 still exists, local branches, and `.git` size. If any is a guess, survey again.
@@ -51,7 +57,7 @@ Per worktree, from **inside it** (`git -C <path> ...`):
 |---|---|---|
 | Is it functional? | `rev-parse HEAD` | A broken worktree fails EVERY later probe. Test this first and record the failure — do not let it flow into the others. |
 | Uncommitted work | `status --porcelain` | **Check the exit code.** On a broken worktree this errors and prints nothing; `wc -l` reads that as `0` and calls it clean. This produced a false "168 worktrees are empty" reading on a real run. |
-| Unique commits | `rev-list --count origin/main..HEAD` | Empty output means the command failed, not that the count is zero. |
+| Unique commits | `rev-list --count $BASE..HEAD` | Empty output means the command failed, not that the count is zero. |
 | Gutted vs. real | all-` D` status + only ignored files on disk | A temp-dir cleaner or an interrupted removal deletes a worktree's tracked files but leaves the directory skeleton. That is debris, not work in progress. |
 
 **A worktree with broken metadata can be rebuilt** rather than guessed about, and that is the
@@ -59,6 +65,10 @@ honest way to get its real status: `.git/worktrees/<name>/` needs only `commondi
 `gitdir` (absolute path to the worktree's own `.git` file) and `HEAD` (`ref: refs/heads/<branch>`,
 or a **full 40-char SHA** when detached — an abbreviated SHA is rejected and will break a
 worktree that was previously fine). Then `git status` answers truthfully.
+
+**Untracked files are a REVIEW, not a REMOVE.** `bros reap` cannot tell a leftover
+`pr-body.md` from a bot's state folder (`.bug-bot/` looked identical on a real run). Read
+the names it lists, then decide.
 
 **Done when** every worktree carries a verdict backed by a command that exited 0.
 
@@ -71,7 +81,15 @@ Exclude, and say why in the report:
 - **The main checkout and the worktree you are running in.**
 - **Anything modified recently** (an hour is a sane default). Other sessions run concurrently;
   three worktrees advanced mid-sweep on a real run. A concurrent prune has emptied a live
-  worktree here before.
+  worktree here before. Measure **file** mtimes, skipping build output: the index's mtime
+  lies, because your own `git status` probe rewrites it. On a real run that made eight idle
+  worktrees look touched "0 h ago".
+- **A lock held by a live process.** `locked` lines in `git worktree list --porcelain` often
+  read `claude agent … (pid N)`. Live pid: another session owns it, skip it. Dead pid
+  (`ps -p N` prints nothing): the lock is stale, and `git worktree remove -f -f` clears it.
+- **What only this repo knows**: its current phone build, a bot's home worktree, a design
+  session still in progress. `bros reap` calls those clean, which is true, so name them
+  yourself before the dry run.
 - **Any branch with an OPEN PR**, and any worktree holding one.
 - **Detached HEADs whose commits no branch contains.** `git branch --contains <sha>` returning
   nothing means the worktree's HEAD is the only reference. Removing it orphans those commits;
@@ -88,17 +106,26 @@ merged branch is NOT an ancestor of `main`: `git branch --merged` and `--is-ance
 under-report, and a sweep built on them deletes almost nothing while claiming success.
 (A repo that merges with merge commits can trust ancestry; check which before Step 4.)
 
-Delete a branch when **either** holds:
+Delete a branch when **any** holds (in this order, as `bros reap` applies them):
 
-- its `headRefName` has a **MERGED** PR, or
-- `git rev-list --count origin/main..<branch>` is **0**.
+- its name is a **MERGED** PR's `headRefName`;
+- its upstream (`git config branch.<b>.merge`) is — agent worktree branches
+  (`worktree-agent-*`) push under a different name, and that name is the PR's head;
+- it is a `gh pr checkout` copy (`pr123`, `pr-123`) of a merged PR **and** its tip is an
+  ancestor of the PR's `headRefOid` — commits added after the merge are not in the PR;
+- `git rev-list --count $BASE..<branch>` is **0**;
+- its tip is an ancestor of `origin/<branch>`: the remote holds every commit, so the local
+  ref is a copy.
+
+On a real run the upstream and `prNNN` rules cleared 24 branches that headRefName alone
+called unmerged, and the remote rule cleared 37 more.
 
 Everything else gets the content check, because commit titles lie about what survived:
 
 ```
-MB=$(git merge-base origin/main <branch>)
+MB=$(git merge-base $BASE <branch>)
 FILES=$(git diff --name-only $MB..<branch>)
-git diff origin/main..<branch> -- $FILES
+git diff $BASE..<branch> -- $FILES
 ```
 
 Read the **direction**. `-` lines are in main and absent from the branch (main is ahead —
@@ -114,17 +141,17 @@ with a one-line reason. "Probably disposable" is not a verdict — check it or k
 
 ## Step 5 — Sweep the worktrees
 
-**Unlink `node_modules` symlinks FIRST.** `git worktree remove` and `rm -rf` both follow a
-symlink and delete the *target's* contents — and agents link worktrees to the main
-checkout's `node_modules` to skip an install. This is not hypothetical: a real sweep found five of them aimed at
-main's 316 packages.
+**Unlink symlinked directories FIRST** — `bros reap` lists them as `[unlink first: …]`.
+`git worktree remove` and `rm -rf` both follow a symlink and delete the *target's*
+contents. Agents link worktrees to the main checkout's `node_modules` to skip an install
+(a real sweep found five aimed at main's 316 packages), and audit harnesses link `target/`
+into main's build cache the same way.
 
 ```
-find <worktree> -maxdepth 3 -name node_modules -type l    # every linked one
-rm <worktree>/<dir>/node_modules    # or `unlink` it; never `rm -r` / `rm -rf`
+unlink <worktree>/<dir>     # never `rm -r` / `rm -rf` a link
 ```
 
-Then `git worktree remove --force <path>`.
+Then `git worktree remove --force <path>` — or `-f -f` for a stale lock (Step 3).
 
 **When that fails with `Permission denied` on `.git/worktrees/<name>`** — the
 `fsmonitor--daemon/cookies` directory is the usual cause — `rm -rf`
@@ -142,6 +169,16 @@ Step 2's rebuild recovers it.
 
 ## Step 6 — Sweep the branches
 
+**Record every name and SHA before deleting**, somewhere a reboot does not clear (a
+scratchpad does):
+
+```
+mkdir -p .git/reaper && F=.git/reaper/deleted-$(date +%F).txt
+git for-each-ref --format='%(objectname) %(refname:short)' $(sed 's|^|refs/heads/|' branches.txt) >> $F
+```
+
+Until `gc` prunes them, `git branch <name> <sha>` brings any of them back.
+
 `git branch -D` in batches (`-d` refuses squash-merged branches, which on a squash-merging repo is all of them).
 Deleting a branch never touches a worktree that has it checked out — git refuses — and never
 deletes commits, only the ref.
@@ -157,7 +194,8 @@ are pruned; most swept branches are older than that. Say so plainly and get an e
 
 Expect the win to come from collapsing loose objects, not from pruning history: a real run
 went 76M → 42M while the pack itself shrank only 2.4 MiB, because deleted branches share
-nearly all their objects with history still reachable from `main`.
+nearly all their objects with history still reachable from `$BASE`. Commits younger than
+two weeks survive this `gc`: say when they expire, and point at `.git/reaper/`.
 
 Afterwards `git fsck --no-dangling` must exit clean.
 
@@ -177,10 +215,15 @@ Before and after, as numbers: worktrees, branches, `.git` size. Then:
 
 ## Scripting notes
 
-Sweeps mean hundreds of `git` calls, so they get scripted, and one thing bites every time:
+`bros reap --json` is the input for the delete scripts, so they act on exactly the list the
+user saw. When you script beyond it:
 
 - **Force UTF-8 when reading git output from Python.** A non-UTF-8 locale
   raises `UnicodeDecodeError` on diff bytes and kills the run mid-sweep:
   `subprocess.run(..., encoding="utf-8", errors="replace")`.
+- **Never strip git output's leading whitespace.** `status --porcelain` starts lines with a
+  meaningful space; `.strip()` eats the first one and mangles that path.
+- **Re-check each worktree right before removing it** (tracked edits, recent files): the
+  dry run is minutes old by then, and other sessions keep working.
 
 Write the script to the scratchpad, not the repo.
