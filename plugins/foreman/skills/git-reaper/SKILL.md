@@ -108,11 +108,13 @@ under-report, and a sweep built on them deletes almost nothing while claiming su
 
 Delete a branch when **any** holds (in this order, as `bros reap` applies them):
 
-- its name is a **MERGED** PR's `headRefName`;
-- its upstream (`git config branch.<b>.merge`) is — agent worktree branches
-  (`worktree-agent-*`) push under a different name, and that name is the PR's head;
-- it is a `gh pr checkout` copy (`pr123`, `pr-123`) of a merged PR **and** its tip is an
-  ancestor of the PR's `headRefOid` — commits added after the merge are not in the PR;
+- it matches a **MERGED** PR from this repo (not a fork) **and** its tip is an ancestor of
+  that PR's `headRefOid`. A name alone is not proof: names get reused, commits land after
+  the merge, and every fork PR is headed `main`. It matches by any of:
+  - its name is the PR's `headRefName`;
+  - its upstream (`git config branch.<b>.merge`) is — agent worktree branches
+    (`worktree-agent-*`) push under a different name, and that name is the PR's head;
+  - it is a `gh pr checkout` copy (`pr123`, `pr-123`) of the PR;
 - `git rev-list --count $BASE..<branch>` is **0**;
 - its tip is an ancestor of `origin/<branch>`: the remote holds every commit, so the local
   ref is a copy.
@@ -128,11 +130,14 @@ FILES=$(git diff --name-only $MB..<branch>)
 git diff $BASE..<branch> -- $FILES
 ```
 
-Read the **direction**. `-` lines are in main and absent from the branch (main is ahead —
-superseded, delete). `+` lines are in the branch and absent from main. A residual that is
-**purely `+` with no `-`** is the tell: that branch adds something main never received. One
+**An empty diff is the only automatic delete**: base already holds those files exactly as
+the branch has them. Any residual needs reading, and its **direction** tells you what to
+read for. `+` lines are in the branch and absent from base. A residual that is
+**purely `+` with no `-`** is the tell: that branch adds something base never received. One
 such branch held the only copy of a correction to a design brief that had already misled a
-design. It looked exactly like the other seven.
+design. It looked exactly like the other seven. `-` lines are ambiguous: base gained them
+later (superseded), or the branch deleted them on purpose (unique work).
+`git log $MB..<branch> -- <file>` tells the two apart.
 
 **Done when** every branch is either matched to a merged PR, shown to add nothing, or kept
 with a one-line reason. "Probably disposable" is not a verdict — check it or keep it.
@@ -169,8 +174,8 @@ Step 2's rebuild recovers it.
 
 ## Step 6 — Sweep the branches
 
-**Record every name and SHA before deleting**, somewhere a reboot does not clear (a
-scratchpad does):
+**Record every name and SHA before deleting**, in `.git/reaper/`, not a scratchpad (a
+reboot clears those):
 
 ```
 mkdir -p .git/reaper && F=.git/reaper/deleted-$(date +%F).txt

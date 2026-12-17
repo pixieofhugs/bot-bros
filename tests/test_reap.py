@@ -2,6 +2,7 @@
 
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -19,13 +20,14 @@ def commit(cwd, name, text):
 
 
 def index(*prs):
-    return reap.pr_index([dict(zip(("number", "headRefName", "state", "headRefOid"), p))
-                          for p in prs])
+    keys = ("number", "headRefName", "state", "headRefOid", "isCrossRepository")
+    return reap.pr_index([dict(zip(keys, p)) for p in prs])
 
 
 def verdict(name, idx, ahead=1, on_remote=False, upstream="", tip_in_pr=True, plus=5, minus=0):
+    stat = {"same": plus == minus == 0, "+": plus, "-": minus}
     return reap.branch_verdict(name, upstream, idx, ahead, on_remote,
-                               lambda oid: tip_in_pr, lambda: plus, lambda: minus)
+                               lambda oid: tip_in_pr, lambda: stat)
 
 
 def test_branch_rules_in_order():
@@ -38,8 +40,25 @@ def test_branch_rules_in_order():
     assert verdict("pr-7", idx, tip_in_pr=False)[0] == "KEEP"  # commits added after the merge
     assert verdict("other", idx, ahead=0) == ("REMOVE", "nothing beyond base")
     assert verdict("other", idx, on_remote=True) == ("REMOVE", "tip is on origin")
-    assert verdict("other", idx, plus=0)[0] == "REMOVE"
+    assert verdict("other", idx, plus=0, minus=0)[0] == "REMOVE"
     assert "adds only" in verdict("other", idx, minus=0)[1]
+
+
+def test_a_name_match_needs_the_tip_inside_the_pr():
+    idx = index((1, "fix-tests", "MERGED", "a"), (9, "main", "MERGED", "f", True))
+    assert verdict("fix-tests", idx, tip_in_pr=False)[0] == "KEEP"  # reused name, new commits
+    assert verdict("x", idx, upstream="main")[0] == "KEEP"  # a fork's PR from its own main
+
+
+def test_a_deletion_only_branch_is_kept(repo):
+    sh(repo, "git", "checkout", "-qb", "rm-dead")
+    sh(repo, "git", "rm", "-q", "a.txt")
+    sh(repo, "git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+       "commit", "-qm", "drop a")
+    sh(repo, "git", "checkout", "-q", "main")
+    branches = {b["branch"]: b for b in reap.survey(repo, [], recent_minutes=0)["branches"]}
+    assert branches["rm-dead"]["verdict"] == "KEEP"
+    assert "removes only" in branches["rm-dead"]["reason"]
 
 
 def test_lock_with_a_dead_pid_is_stale():
@@ -94,3 +113,39 @@ def test_survey_end_to_end(repo):
     assert branches["unique"]["verdict"] == "KEEP"
     assert "adds only" in branches["unique"]["reason"]
     assert "Nothing changed." in reap.render(report)
+
+
+def test_worktree_remove_paths(repo, tmp_path):
+    def add(name, *extra):
+        sh(repo, "git", "worktree", "add", "-q", *extra, str(tmp_path / name))
+        return tmp_path / name
+
+    gutted = add("gutted", "-b", "gutted")
+    (gutted / "a.txt").unlink()
+    add("orphan", "--detach")
+    commit(tmp_path / "orphan", "o.txt", "nobody has me\n")
+    add("contained", "--detach")
+    add("gone", "-b", "gone")
+    sh(repo, "rm", "-rf", str(tmp_path / "gone"))
+    add("stale", "-b", "stale")
+    sh(repo, "git", "worktree", "lock", "--reason", "claude agent (pid 999999999 start 1)",
+       str(tmp_path / "stale"))
+    rows = {Path(r["path"]).name: r for r in reap.survey(repo, [], recent_minutes=0)["worktrees"]}
+    assert rows["gutted"]["verdict"] == "REMOVE"
+    assert rows["orphan"]["verdict"] == "KEEP"
+    assert rows["contained"]["verdict"] == "REMOVE"
+    assert rows["gone"]["verdict"] == "PRUNE"
+    assert (rows["stale"]["verdict"], rows["stale"]["lock"]) == ("REMOVE", "stale")
+
+
+def test_ignored_files_go_to_review(repo):
+    wt = repo.parent / "merged"
+    (wt / "pr-body.md").unlink()
+    (wt / "node_modules").unlink()
+    commit(wt, ".gitignore", ".env\ntarget/\n")
+    (wt / ".env").write_text("TOKEN=only-copy")
+    (wt / "target").mkdir()
+    (wt / "target" / "out.o").write_text("x")
+    rows = {r["branch"]: r for r in reap.survey(repo, [], recent_minutes=0)["worktrees"]}
+    assert rows["merged"]["verdict"] == "REVIEW"
+    assert rows["merged"]["untracked"] == [".env"]  # build output is not listed
