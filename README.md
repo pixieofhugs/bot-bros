@@ -32,7 +32,7 @@ thing you might type yourself is a GitHub login.
 | **bros** | `/bros:setup` — installs and configures the rest | v0 |
 | **hush** | Comment budget + PR-body budget. Agents stop narrating. | v0 |
 | **bouncer** | Merge guard (owner's PR, green checks, a review), protected paths, safe issue-comment reading, GitHub hardening audit | v0 |
-| **foreman** | The `reviewer` and `triage` agents, `bros merge`, `bros board`, and the `planner-bot`, `builder-bot`, `merge-bot`, `bug-bot` and `git-reaper` skills | v0 |
+| **foreman** | The `reviewer` and `triage` agents, `bros merge`, `bros board`, `bros reap`, and the `planner-bot`, `builder-bot`, `merge-bot`, `bug-bot` and `git-reaper` skills | v0 |
 | **squint** | The `/squint:squint` skill (contrast, design fidelity, payload budget) and the [`@pixieofhugs/squint`](packages/squint) npm package: WCAG maths, CSS vars per theme, a rendered-page scanner | v0 |
 | **ratchet** (CLI) | Lint findings may only shrink: per file and rule, both ways, no cheating | v0 |
 | **snek / tsk** | Python / TypeScript rules and lint-on-edit | planned |
@@ -74,6 +74,7 @@ another agent, or a person. The Claude-specific parts are thin wrappers around i
 | `bros pr-body` | Warns when a PR body passes `[pr_body] words` |
 | `bros issue <N>` | An issue with only collaborators' comments; strangers' text never reaches the agent |
 | `bros board [--repo OWNER/NAME]` | The open `ready-for-agent` issues in one table: open blockers, the PR in flight, size, and the newest collaborator `Verified-at` stamp |
+| `bros reap [--json]` | git-reaper's survey: every worktree and local branch as REMOVE / REVIEW / KEEP with a reason, from exit-checked signals and a fresh PR list. Changes nothing |
 | `bros audit` | GitHub hardening check: ✓/✗/? per setting, with the command that fixes each ✗ |
 | `bros guard <paths\|issue-comments\|merge>` | Runs a bouncer hook for another harness (OpenCode, git hooks) — same file the plugin runs |
 | `bros ratchet [name] [--shrink\|--init]` | Linter findings (ruff, eslint JSON) per `path::code` may only shrink, and so may the allowlist against `base`. Refuses rule-less suppressions; for ruff, also config that switches rules or files off and unpinned `select`/line length. Not covered yet: eslint config files, per-rule limits, notebooks |
