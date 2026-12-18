@@ -26,6 +26,7 @@ open. `/foreman:builder-bot` writes it; by hand, use the same form:
 
 **Merge order:** <PRs that must land before others, and why; "none" if disjoint>
 PR #<N> after: #<M>[, #<K>]    # optional, one line per PR that must wait; `bros merge` enforces it
+Shots: #<N> → .claude/reviews/shots/<N>/    # one line per PR that touches UI
 left open: <reason>    # only once a merge-bot has stopped on a PR
 ```
 
@@ -111,11 +112,19 @@ Merges **serialize**; reviews need not. Read the protection first (`bros merge` 
   wave at once** — shots one PR after another (one local stack), each review dispatched as
   soon as that PR is shot (a review reads code; `bros merge` still waits for green before
   it merges) — then run item 1 per PR, in the merge order. A wave
-  then costs one review's wait, not one per PR. Check the default branch's own run after
-  the batch (Step 5): branches that pass alone can fail together.
+  then costs one review's wait, not one per PR.
 - **Strict** ("require branches to be up to date"): the command updates the branch, and
   every merge re-invalidates every other open PR, so work each PR **only when it is next in
   line** (updating eagerly wastes a full CI cycle).
+
+**Stack the wave before the first merge.** Branches that pass alone can fail together.
+Run `bros stack <N> <N> ...` with the wave's PRs in merge order, with `run_in_background`,
+while reviews run. It merges them onto the base in one persistent `<repo>-stack` worktree
+beside this checkout and runs `bros check --all` there; leave that worktree to the command.
+Its last line is `PASS` (exit 0) or `FAIL` naming the conflicting PR or the failing check.
+**Merge nothing until it passes.** On `FAIL`, find which PR's change breaks the others and
+give that PR a fix round; re-run `bros stack` after every fix round push. Done when the
+latest `bros stack` for the PRs still to land printed `PASS`.
 
 Per PR:
 
@@ -131,7 +140,9 @@ Per PR:
    line) — in order, under a lock, stopping at the first that does not merge.
 2. **Shoot, then review, while CI runs.** CI green is not review.
 
-   **A PR that changes UI gets pictures first**, if the merge notes say how — here and not
+   **A PR that changes UI gets pictures first, every time.** It changes UI when its files
+   match `.bros.toml` `[merge] ui`, or the hand-off has a `Shots:` line for it; `bros merge`
+   refuses such a PR while `.claude/reviews/shots/<N>/` is empty. Shoot it here and not
    at build time, because parallel writers cannot each hold one local stack, and a writer
    grading its own screen is the weaker look. Shoot from the PR's worktree after
    `git -C <worktree> pull --ff-only` (the command updates the branch on GitHub; the
@@ -141,14 +152,14 @@ Per PR:
    to the reviewer. A *baseline* (main next to the PR) comes from a worktree pinned with
    `git worktree add --detach <dir> <sha>`, never the main checkout: other sessions
    fast-forward it as PRs land, and a run that straddles that compares against two mains.
-   A run that will not start is not a blocker and not a pass: the PR goes
-   into Step 3 as *not looked at*.
+   No merge notes on how to shoot, or a run that will not start → that PR goes to Step 4.
+   Layout checked by arithmetic is not a look.
 
    Then dispatch the **`reviewer`** agent (`foreman:reviewer`, or the repo's own `reviewer`
-   if it ships one) with the PR number, and the shots directory when
-   there is one — no `isolation`, because it writes `.claude/reviews/<N>.md` in *this*
-   checkout, which is where the merge gate looks. It returns one line plus any blocking
-   findings. Keep `/code-review` out of this session: loading it here costs its whole recipe
+   if it ships one) with the PR number and the shots directory — no `isolation`, because
+   it writes `.claude/reviews/<N>.md` in *this* checkout, which is where the merge gate
+   looks. It hands back its verdict line and the review file path; the findings live in
+   the file. Keep `/code-review` out of this session: loading it here costs its whole recipe
    on every later turn. `bros merge` passes the same gate as bouncer's merge guard, which
    refuses a hand-typed `gh pr merge`.
    Blocking finding → fix on the branch if small, or dispatch a fix round (below); then
@@ -174,7 +185,13 @@ Dispatch the scoped writer that owns the files (the merge notes name them) with 
 `isolation`**, pointed at the PR's **existing worktree** from the hand-off: the branch is
 still checked out there, and a second worktree cannot hold it. Give it the finding verbatim
 and tell it to push to the same branch, and to load the repo's writer rules first if the
-notes name any.
+notes name any. The brief also says, in these words:
+
+- `git pull --ff-only` in the worktree before the first edit; if it fails, stop and report.
+- Run tests and checks in the foreground, and commit only after they pass.
+- Never change an existing test's expectation to make it pass. If the fix needs that,
+  stop and report; it goes to the user (Step 4).
+- Hand back the pushed commit sha and the last line of `bros check`, nothing else.
 
 **Done when every merged PR has both a green CI run and a review pass recorded against it.**
 Never say a PR was reviewed when only CI ran.
@@ -284,8 +301,10 @@ notice is the slowest part of the whole factory. Claim it the way Step 1's sessi
 was gone), then `touch .claude/reviews/LANDING-<m>`, and go back to Step 1, saying which
 wave you picked up. Hand over to a fresh session only when this one is heavy
 (several waves in, or images already read into it): then say so and give the line that
-lands it, `/foreman:merge-bot HANDOFF-<m>`. No hand-off waiting → stop. A session meant to
-keep landing as the builder writes waves can run under `/loop /foreman:merge-bot`, which
-wakes it to pick up the next hand-off.
+lands it, `/foreman:merge-bot HANDOFF-<m>`. No hand-off waiting → stop, unless told to keep
+landing as the builder writes waves: then wait with the **Monitor** tool on
+`until grep -L '^left open:' .claude/reviews/HANDOFF-*.md 2>/dev/null | grep -q .; do sleep 30; done`
+and go back to Step 1 when it exits. A `sleep` in your own Bash call is refused by the
+harness; the Monitor until-loop is the wait.
 
 Update memory with anything durable.

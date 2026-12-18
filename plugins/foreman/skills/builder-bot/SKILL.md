@@ -223,6 +223,9 @@ One issue (or one coupled pair) per subagent.
   writer-rules file, leave the line out.
 - Each agent opens its own draft PR with `Closes #N` on its own line. On a split issue only
   the last PR carries `Closes`; earlier ones say `Part of #N`.
+- Every writer prompt says, in these words: `git pull --ff-only` before the first edit,
+  and stop if it fails; run tests and checks in the foreground; commit only after they
+  pass; hand back the PR URL and the last line of `bros check`, nothing else.
 - Every PR body ends with a **"What to eyeball"** list (`/foreman:merge-bot`'s *The merge loop* shoots and shows it)
   and stays inside the repo's PR-body budget (`.bros.toml` `[pr_body] words`).
 
@@ -248,6 +251,8 @@ needs and cannot rederive:
   its own bare line, `PR #<N> after: #<M>[, #<K>]` (nothing between `PR #<N>` and `after:`,
   not a table cell) — `bros merge` reads exactly that and refuses #N until #M is merged.
   Prose ("merge after #M") is not read;
+- for each PR whose files match `.bros.toml` `[merge] ui`, a `Shots:` line naming
+  `.claude/reviews/shots/<N>/`, where `/foreman:merge-bot` shoots it before review;
 - what is serialized behind this wave — a later `/foreman:builder-bot` picks that up once the
   hand-off is gone;
 - any step from the build notes that could not run, and why;
@@ -262,6 +267,7 @@ In the form `/foreman:merge-bot` reads:
 
 **Merge order:** <PRs that must land before others, and why; "none" if disjoint>
 PR #<N> after: #<M>[, #<K>]    # one line per PR that must wait
+Shots: #<N> → .claude/reviews/shots/<N>/    # one line per PR that touches UI
 **Serialized behind this wave:** <issues, or "none">
 ```
 

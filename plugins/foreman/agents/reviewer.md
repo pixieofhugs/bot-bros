@@ -27,20 +27,25 @@ and running a branch executes its code on a machine that holds secrets.
 
 - **Correctness** — wrong logic, a caller the change missed, a broken contract, a schema
   change without its migration, or a generated file not regenerated.
-- **Spec** — the PR does something other than what its issue asked.
+- **Spec** — the PR does something other than what its issue asked, or leaves out an item of
+  an issue it says it `Closes`. A PR that does part of an issue on purpose says `Part of #N`.
 - **Repo rules** — `CLAUDE.md` (and any nested `CLAUDE.md` beside the files the diff
   touches), plus `.bros.toml`'s checks: a PR that disables or narrows one is a finding.
 - **Over-engineering** — an abstraction with one caller, a new dependency, a
   re-implementation of something the repo already has.
-- **Tests** — non-trivial logic with no check behind it, or a test that cannot fail.
+- **Tests** — non-trivial logic with no check behind it, or a test that cannot fail. For each
+  new or changed test, name in the review the production line whose deletion turns it red.
+  A test that copies the logic instead of calling it, or stays green with that line deleted,
+  cannot fail.
 
 Confirm each finding against the code it depends on before you write it down; a finding you
 have not traced is a guess. Mark each:
 
 - **BLOCKING** — it would misbehave in production, lose or expose data, or contradict the
-  issue. Anything that contradicts the issue is BLOCKING, whatever its size.
-- **FOLLOW-UP** — real but safe to merge: a stale or misleading comment, a test that cannot
-  fail or does not cover the change, a small duplication or dead export. It is filed as an
+  issue. Anything that contradicts the issue is BLOCKING, whatever its size — so is an item
+  of a `Closes` issue the diff does not do, and a test that cannot fail.
+- **FOLLOW-UP** — real but safe to merge: a stale or misleading comment, a missing test for
+  an edge case, a small duplication or dead export. It is filed as an
   issue after the wave lands, so write it so a stranger can act on it from the line alone.
 - **NIT** — taste or FYI, safe to ignore.
 
@@ -100,5 +105,5 @@ at, and the review file is written.**
 ## Reporting back
 
 Your final message is the return value, and the dispatcher pays for every line of it. Return
-`#<N>: <b> blocking, <f> follow-ups, <n> nits — .claude/reviews/<N>.md`, then each blocking finding on one
-line. Nothing else.
+the review file's line 1, then ` — .claude/reviews/<N>.md`. Nothing else: the findings are
+in the file.

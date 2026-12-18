@@ -84,6 +84,9 @@ skip = ["api/migrations/"]    # floor = 4, ratio = 0.2 are the defaults
 [pr_body]
 words = 250
 
+[merge]
+ui = ["web/src/*"]            # globs; `bros merge` refuses a PR touching them with no shots
+
 [bouncer]
 ask = [".github/*"]
 deny = []
