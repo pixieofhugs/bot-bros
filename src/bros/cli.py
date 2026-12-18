@@ -2,7 +2,20 @@
 
 import sys
 
-from bros import audit, board, check, comments, guard, issue, merge, prbody, ratchet, reap, scrub
+from bros import (
+    audit,
+    board,
+    check,
+    comments,
+    guard,
+    issue,
+    merge,
+    prbody,
+    ratchet,
+    reap,
+    scrub,
+    stack,
+)
 
 COMMANDS = {
     "audit": audit.main,
@@ -16,6 +29,7 @@ COMMANDS = {
     "ratchet": ratchet.main,
     "reap": reap.main,
     "scrub": scrub.main,
+    "stack": stack.main,
 }
 
 

@@ -32,7 +32,7 @@ thing you might type yourself is a GitHub login.
 | **bros** | `/bros:setup` — installs and configures the rest | v0 |
 | **hush** | Comment budget + PR-body budget. Agents stop narrating. | v0 |
 | **bouncer** | Merge guard (owner's PR, green checks, a review), protected paths, safe issue-comment reading, GitHub hardening audit | v0 |
-| **foreman** | The `reviewer` and `triage` agents, `bros merge`, `bros board`, `bros reap`, and the `planner-bot`, `builder-bot`, `merge-bot`, `bug-bot` and `git-reaper` skills | v0 |
+| **foreman** | The `reviewer` and `triage` agents, `bros merge`, `bros stack`, `bros board`, `bros reap`, and the `planner-bot`, `builder-bot`, `merge-bot`, `bug-bot` and `git-reaper` skills | v0 |
 | **squint** | The `/squint:squint` skill (contrast, design fidelity, payload budget) and the [`@pixieofhugs/squint`](packages/squint) npm package: WCAG maths, CSS vars per theme, a rendered-page scanner | v0 |
 | **ratchet** (CLI) | Lint findings may only shrink: per file and rule, both ways, no cheating | v0 |
 | **snek / tsk** | Python / TypeScript rules and lint-on-edit | planned |
@@ -70,7 +70,8 @@ another agent, or a person. The Claude-specific parts are thin wrappers around i
 | `bros check [--all]` | Runs the `[[check]]` commands whose `paths` match your changes; last line is a quotable verdict |
 | `bros comments [base]` | Comment budget on the branch: `max(floor, ratio × code)` new comment lines per file |
 | `bros comments --hook` | Same, per edit, as a Claude Code hook |
-| `bros merge <N>... [--queue FILE]` | Lands PRs: readies, updates, waits for green, needs a `blocking=0` review at the current head, retargets any PR stacked on it, then merges through bouncer's guard. Queue mode stops at the first that doesn't land |
+| `bros merge <N>... [--queue FILE]` | Lands PRs: readies, updates, waits for green, needs a `blocking=0` review at the current head, retargets any PR stacked on it, then merges through bouncer's guard. A PR touching `[merge] ui` globs also needs `.claude/reviews/shots/<N>/`. Queue mode stops at the first that doesn't land |
+| `bros stack <N>...` | Merges the PRs onto the base, in order, in one persistent `<repo>-stack` worktree and runs `bros check --all` there: branches that pass alone can fail together |
 | `bros pr-body` | Warns when a PR body passes `[pr_body] words` |
 | `bros issue <N>` | An issue with only collaborators' comments; strangers' text never reaches the agent |
 | `bros board [--repo OWNER/NAME]` | The open `ready-for-agent` issues in one table: open blockers, the PR in flight, size, and the newest collaborator `Verified-at` stamp |

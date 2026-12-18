@@ -234,3 +234,18 @@ def test_a_failed_merge_puts_its_retargeted_children_back(monkeypatch, tmp_path)
     monkeypatch.setattr(merge_pr.subprocess, "run", refuse)
     assert merge_pr.land("7")[0] == merge_pr.BLOCKED
     assert ran[-2:] == ["pr edit 12 --base main", "pr edit 12 --base feature"]
+
+
+def test_a_ui_pr_without_shots_is_refused(tmp_path):
+    (tmp_path / ".bros.toml").write_text('[merge]\nui = ["web/*"]\n')
+    assert "shots/7/ is empty" in merge_pr.shots_refusal("7", tmp_path, lambda n: ["web/a.tsx"])
+    assert merge_pr.shots_refusal("7", tmp_path, lambda n: ["api/a.py"]) is None
+    shots = tmp_path / ".claude" / "reviews" / "shots" / "7"
+    shots.mkdir(parents=True)
+    assert merge_pr.shots_refusal("7", tmp_path, lambda n: ["web/a.tsx"])
+    (shots / "mobile.png").write_bytes(b"png")
+    assert merge_pr.shots_refusal("7", tmp_path, lambda n: ["web/a.tsx"]) is None
+
+
+def test_no_ui_globs_means_no_shots_gate(tmp_path):
+    assert merge_pr.shots_refusal("7", tmp_path, lambda n: ["web/a.tsx"]) is None

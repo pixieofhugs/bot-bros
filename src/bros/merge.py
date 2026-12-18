@@ -11,6 +11,8 @@ Exit codes:
     1  blocked — a check failed, the PR is not ours, or `gh` could not answer
     3  green, but not reviewed at this head — get the review and re-run
 
+A PR touching `.bros.toml` `[merge] ui` globs also needs a non-empty
+`.claude/reviews/shots/<N>/`: a UI change is not reviewed until someone has looked at it.
 The review file is the whole merge decision here, so its first line must name
 the reviewed commit, only `update-branch` merges may have landed since, and it
 must say `blocking=0`. Steps are idempotent; re-run after a 3 (or fixed 1).
@@ -34,6 +36,7 @@ import re
 import subprocess
 import sys
 import time
+from fnmatch import fnmatch
 from pathlib import Path
 
 from bros import config as cfg
@@ -215,6 +218,25 @@ def review_refusal(
     return None
 
 
+def shots_refusal(number: str, root: Path, changed=None) -> str | None:
+    """Why a UI PR may not merge without shots, or None. `changed` is injected for tests."""
+    try:
+        globs = cfg.load(root).get("merge", {}).get("ui", [])
+    except cfg.ConfigError:
+        return None
+    shots = root / guard.REVIEW_DIR / "shots" / number
+    if not globs or (shots.is_dir() and any(shots.iterdir())):
+        return None
+    files = (changed or (lambda n: guard._gh("pr", "diff", n, "--name-only").split()))(number)
+    ui = [f for f in files if any(fnmatch(f, g) for g in globs)]
+    if not ui:
+        return None
+    return (
+        f"PR #{number} changes UI ({ui[0]}{', ...' if len(ui) > 1 else ''}) but "
+        f"{shots.relative_to(root)}/ is empty. Shoot it, have the reviewer look, then re-run."
+    )
+
+
 def project_root() -> Path:
     """The repo this runs in. The guard reads CLAUDE_PROJECT_DIR, so point it here too."""
     root = cfg.repo_root()
@@ -306,6 +328,9 @@ def land(number: str, say=lambda _: None) -> tuple[int, str]:
     )
     if refusal:
         return refusal
+    unshot = shots_refusal(number, root)
+    if unshot:
+        return BLOCKED, unshot
 
     say("merging")
     command = f"gh pr merge {number} --squash --delete-branch"
